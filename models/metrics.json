@@ -1,0 +1,22 @@
+{
+  "model_18_features": {
+    "threshold": 0.13,
+    "cost_per_applicant": 0.565,
+    "roc_auc": 0.793,
+    "bad_caught_recall": 0.9,
+    "good_rejected_rate": 0.593
+  },
+  "comparison_20_features_incl_protected": {
+    "threshold": 0.091,
+    "cost_per_applicant": 0.63,
+    "roc_auc": 0.767,
+    "bad_caught_recall": 0.9,
+    "good_rejected_rate": 0.686
+  },
+  "baselines_cost_per_applicant": {
+    "approve_everyone": 1.5,
+    "reject_everyone": 0.7
+  },
+  "test_rows": 200,
+  "test_bad_share": 0.3
+}
