@@ -16,7 +16,9 @@ from credit_schema import (
 )
 
 MODEL_PATH = Path(__file__).parent / "models" / "credit_model.joblib"
-UNDEFINED_SCALE = "Coded 1–4 in the source data; the dataset documentation does not define the bands."
+UNDEFINED_SCALE = (
+    "Coded 1–4 in the source data; the dataset documentation does not define the bands."
+)
 
 
 class NumberField(NamedTuple):
@@ -32,7 +34,11 @@ NUMBER_FIELDS: dict[str, NumberField] = {
     "duration_months": NumberField("Duration (months)", 4, 72, 18),
     "credit_amount": NumberField("Credit amount (DM)", 250, 20000, 2320, step=50),
     "installment_rate_pct": NumberField(
-        "Installment rate, % of disposable income (scale 1–4)", 1, 4, 3, help=UNDEFINED_SCALE
+        "Installment rate, % of disposable income (scale 1–4)",
+        1,
+        4,
+        3,
+        help=UNDEFINED_SCALE,
     ),
     "residence_since": NumberField(
         "Present residence since (scale 1–4)", 1, 4, 3, help=UNDEFINED_SCALE
@@ -123,7 +129,9 @@ def show_result(model: TunedThresholdClassifierCV, applicant: pd.DataFrame) -> N
     decline = bool(model.predict(applicant)[0])
 
     if decline:
-        st.error(f"Decline — P(bad) {p_bad:.1%} is at or above the cut-off {threshold:.1%}")
+        st.error(
+            f"Decline — P(bad) {p_bad:.1%} is at or above the cut-off {threshold:.1%}"
+        )
     else:
         st.success(f"Approve — P(bad) {p_bad:.1%} is below the cut-off {threshold:.1%}")
 
@@ -169,7 +177,9 @@ def main() -> None:
             for i, column in enumerate(columns):
                 with left if i % 2 == 0 else right:
                     values[column] = input_widget(column)
-        submitted = st.form_submit_button("Assess applicant", type="primary", width="stretch")
+        submitted = st.form_submit_button(
+            "Assess applicant", type="primary", width="stretch"
+        )
 
     if submitted:
         applicant = pd.DataFrame([values], columns=FEATURES)
