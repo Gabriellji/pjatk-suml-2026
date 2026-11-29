@@ -19,18 +19,51 @@ resource "azurerm_log_analytics_workspace" "law" {
   retention_in_days   = 30
 }
 
-resource "azurerm_container_app_environment" "env" {
-  name                       = var.container_app_environment_name
-  location                   = azurerm_resource_group.rg.location
-  resource_group_name        = azurerm_resource_group.rg.name
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.law.id
+resource "azapi_resource" "env" {
+  type      = "Microsoft.App/managedEnvironments@2026-07-01"
+  name      = var.container_app_environment_name
+  parent_id = azurerm_resource_group.rg.id
+  location  = azurerm_resource_group.rg.location
+
+  schema_validation_enabled = false
+
+  body = {
+    properties = {
+      environmentMode = "WorkloadProfiles"
+      workloadProfiles = [
+        {
+          name                = "Consumption"
+          workloadProfileType = "Consumption"
+        }
+      ]
+      appLogsConfiguration = {
+        destination = "log-analytics"
+        logAnalyticsConfiguration = {
+          customerId = azurerm_log_analytics_workspace.law.workspace_id
+        }
+      }
+    }
+  }
+
+  sensitive_body = {
+    properties = {
+      appLogsConfiguration = {
+        logAnalyticsConfiguration = {
+          sharedKey = azurerm_log_analytics_workspace.law.primary_shared_key
+        }
+      }
+    }
+  }
+
+  response_export_values = ["properties.environmentMode"]
 }
 
 resource "azurerm_container_app" "app" {
   name                         = var.container_app_name
-  container_app_environment_id = azurerm_container_app_environment.env.id
+  container_app_environment_id = azapi_resource.env.id
   resource_group_name          = azurerm_resource_group.rg.name
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
 
   registry {
     server               = azurerm_container_registry.acr.login_server
@@ -44,13 +77,13 @@ resource "azurerm_container_app" "app" {
   }
 
   template {
-    min_replicas = 1
-    max_replicas = 3
+    min_replicas = 0
+    max_replicas = 1
     container {
-      name   = "loanapp-container"
-      image  = "mcr.microsoft.com/azuredocs/containerapps-helloworld:latest"
+      name   = "credit-app"
+      image  = var.container_image
       cpu    = 0.5
-      memory = "1.0Gi"
+      memory = "1Gi"
     }
   }
 
@@ -58,8 +91,12 @@ resource "azurerm_container_app" "app" {
     external_enabled = true
     target_port      = 8501
     traffic_weight {
-      percentage = 100
+      percentage      = 100
       latest_revision = true
     }
+  }
+
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
   }
 }
