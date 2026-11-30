@@ -37,5 +37,5 @@ variable "container_image" {
 variable "min_replicas" {
   description = "0 = scale to zero while nobody looks; 1 = no cold start (before a demo or grading)"
   type        = number
-  default     = 0
+  default     = 1
 }

@@ -20,3 +20,4 @@ requirements-dev.txt
 .dockerignore
 Dockerfile
 readme.md
+docs/
