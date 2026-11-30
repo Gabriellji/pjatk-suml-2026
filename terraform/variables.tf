@@ -33,3 +33,9 @@ variable "container_image" {
   type        = string
   default     = "mcr.microsoft.com/azuredocs/containerapps-helloworld:latest"
 }
+
+variable "min_replicas" {
+  description = "0 = scale to zero while nobody looks; 1 = no cold start (before a demo or grading)"
+  type        = number
+  default     = 0
+}

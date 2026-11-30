@@ -77,7 +77,7 @@ resource "azurerm_container_app" "app" {
   }
 
   template {
-    min_replicas = 0
+    min_replicas = var.min_replicas
     max_replicas = 1
     container {
       name   = "credit-app"
