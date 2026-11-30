@@ -86,7 +86,7 @@ resource "azuread_application_federated_identity_credential" "main_branch" {
   description    = "GitHub Actions on the main branch of ${var.github_repository}"
   audiences      = ["api://AzureADTokenExchange"]
   issuer         = "https://token.actions.githubusercontent.com"
-  subject        = "repo:${var.github_repository}:ref:refs/heads/main"
+  subject        = "repo:${var.github_oidc_repository}:ref:refs/heads/main"
 }
 
 resource "azurerm_role_assignment" "github_contributor" {

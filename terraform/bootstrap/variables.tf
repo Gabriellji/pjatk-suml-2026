@@ -27,3 +27,9 @@ variable "github_repository" {
   type        = string
   default     = "Gabriellji/pjatk-suml-2026"
 }
+
+variable "github_oidc_repository" {
+  description = "Repository part of the GitHub OIDC subject; GitHub now sends owner@ownerId/name@repoId"
+  type        = string
+  default     = "Gabriellji@55960149/pjatk-suml-2026@1464467314"
+}
