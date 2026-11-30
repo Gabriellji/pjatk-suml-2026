@@ -167,6 +167,9 @@ def main() -> None:
         "Approve or decline one loan applicant, using a model trained on the UCI Statlog "
         "German credit data with a 5 : 1 cost rule. Sex and nationality are not used."
     )
+    st.caption(
+        "Fields start with a typical applicant from the data — change any of them."
+    )
 
     model = load_model()
     values: dict[str, int | str] = {}
