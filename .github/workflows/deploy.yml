@@ -1,0 +1,145 @@
+# CI/CD for the credit decision app, built on the lecture 12 "One Big CI/CD" pipeline:
+# Infrastructure (Terraform) -> Build (docker build + push to ACR) -> Deploy (new image on the Container App).
+# Additions: a checks job with the lecture 9 pre-commit hooks, OIDC sign-in instead of a stored
+# password, remote Terraform state, and a deploy that waits until the new revision really serves.
+
+name: ci-cd
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_REPOSITORY: credit-app
+  IMAGE_TAG: ${{ github.sha }}
+  TERRAFORM_VERSION: 1.16.4
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+jobs:
+  checks:
+    name: Checks (pre-commit hooks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - run: pre-commit run --all-files --show-diff-on-failure
+
+  infrastructure:
+    name: Infrastructure (Terraform)
+    needs: checks
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: terraform
+    outputs:
+      acr_name: ${{ steps.out.outputs.acr_name }}
+      acr_login_server: ${{ steps.out.outputs.acr_login_server }}
+      resource_group: ${{ steps.out.outputs.resource_group }}
+      container_app: ${{ steps.out.outputs.container_app }}
+      app_url: ${{ steps.out.outputs.app_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - run: terraform fmt -check
+      - run: terraform init -input=false
+      - run: terraform validate
+      - run: terraform apply -input=false -auto-approve
+      - name: Check the environment is not Express
+        run: |
+          mode=$(terraform output -raw environment_mode)
+          echo "environmentMode = $mode"
+          test "$mode" = "WorkloadProfiles"
+      - id: out
+        name: Pass resource names to the next jobs
+        run: |
+          {
+            echo "acr_name=$(terraform output -raw acr_name)"
+            echo "acr_login_server=$(terraform output -raw acr_login_server)"
+            echo "resource_group=$(terraform output -raw resource_group_name)"
+            echo "container_app=$(terraform output -raw container_app_name)"
+            echo "app_url=$(terraform output -raw app_url)"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and push image
+    needs: infrastructure
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: ${{ needs.infrastructure.outputs.acr_login_server }}/credit-app:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - run: az acr login --name "${{ needs.infrastructure.outputs.acr_name }}"
+      - run: docker build --platform linux/amd64 -t "$IMAGE" .
+      - name: Smoke test the image before pushing
+        run: |
+          docker run -d --name smoke -p 8501:8501 "$IMAGE"
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8501/_stcore/health; then echo; break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:8501/_stcore/health
+          docker exec smoke python -c "import joblib, pandas as pd, credit_schema as s; m = joblib.load('models/credit_model.joblib'); print('model ok,', m.n_features_in_, 'inputs')"
+          docker rm -f smoke
+      - run: docker push "$IMAGE"
+
+  deploy:
+    name: Deploy to Container App
+    needs: [infrastructure, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: ${{ needs.infrastructure.outputs.acr_login_server }}/credit-app:${{ github.sha }}
+      RG: ${{ needs.infrastructure.outputs.resource_group }}
+      APP: ${{ needs.infrastructure.outputs.container_app }}
+      APP_URL: ${{ needs.infrastructure.outputs.app_url }}
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - run: az containerapp update --name "$APP" --resource-group "$RG" --image "$IMAGE" --output none
+      - name: Wait until the new revision is ready and runs this commit
+        run: |
+          for i in $(seq 1 30); do
+            read -r latest ready image <<< "$(az containerapp show -n "$APP" -g "$RG" \
+              --query "[properties.latestRevisionName, properties.latestReadyRevisionName, properties.template.containers[0].image]" -o tsv | tr '\n' ' ')"
+            echo "latest=$latest ready=$ready image=$image"
+            if [ "$latest" = "$ready" ] && [ "$image" = "$IMAGE" ]; then break; fi
+            sleep 10
+          done
+          test "$latest" = "$ready" && test "$image" = "$IMAGE"
+      - name: Check the public URL
+        run: curl -fsS --retry 12 --retry-delay 10 --retry-all-errors --max-time 60 "$APP_URL/_stcore/health"
+      - run: echo "Deployed $IMAGE to $APP_URL" >> "$GITHUB_STEP_SUMMARY"
